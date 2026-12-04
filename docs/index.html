@@ -1,0 +1,590 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="Inspect live angle and distance readings from the Challenge 3 ultrasonic scanner over USB.">
+<title>Sonar Monitor · Challenge 3</title>
+<style>
+  :root { color-scheme: dark; --bg:#0b111b; --panel:#121d2b; --border:#2a3a4d; --text:#eef5fc; --muted:#a6b5c6; --mint:#78e8b5; --dim:#536778; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:radial-gradient(ellipse at 10% 0%,#182436 0%,var(--bg) 53%); color:var(--text); font:16px/1.5 "Segoe UI",sans-serif; }
+  main { width:min(1220px,100% - 48px); margin:38px auto; }
+  .mast { display:flex; justify-content:space-between; align-items:end; gap:24px; margin-bottom:24px; }
+  .eyebrow { margin:0 0 6px; color:var(--mint); font-size:12px; font-weight:650; letter-spacing:.16em; }
+  h1 { margin:0; font-size:clamp(27px,4vw,42px); line-height:1.2; letter-spacing:-.025em; }
+  .buttons { display:flex; flex-wrap:wrap; gap:9px; }
+  button { border:1px solid #3b5066; padding:10px 16px; border-radius:8px; background:#172638; color:var(--text); font-family:inherit; font-size:15px; font-weight:650; line-height:1.4; cursor:pointer; }
+  button:hover:not([disabled]) { background:#243a4e; }
+  button.primary { background:var(--mint); border-color:var(--mint); color:#082217; }
+  button.primary:hover:not([disabled]) { background:#b2ffda; }
+  button:disabled { opacity:.5; cursor:default; }
+  button:focus-visible, input:focus-visible { outline:2px solid #adeec9; outline-offset:3px; }
+  .layout { display:grid; grid-template-columns:minmax(0,1fr) 276px; gap:16px; }
+  .stage { position:relative; min-width:0; overflow:hidden; border:1px solid var(--border); border-radius:13px; background:radial-gradient(ellipse at 50% 91%,#13352f 0%,#10212a 50%,#111b28 90%); }
+  .plot-heading { position:absolute; top:16px; left:20px; right:20px; display:flex; justify-content:space-between; align-items:center; gap:12px; pointer-events:none; }
+  .plot-heading h2 { margin:0; color:var(--text); font-size:15px; font-weight:650; }
+  .plot-heading small { color:var(--muted); font-size:13px; white-space:nowrap; }
+  canvas { display:block; width:100%; height:clamp(310px,44vw,520px); }
+  .plot-legend { display:flex; flex-wrap:wrap; gap:8px 20px; color:var(--muted); padding:0 17px 14px; font-size:13px; }
+  .legend-item { display:inline-flex; gap:7px; align-items:center; }
+  .pip { width:7px; height:7px; border-radius:50%; background:#a0ffb9; }
+  .pip.older { background:#478463; }
+  .tick { width:15px; height:2px; background:#78e8a4; }
+  aside { display:flex; flex-direction:column; border:1px solid var(--border); border-radius:13px; min-width:0; padding:17px; background:var(--panel); }
+  .readout-title { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:8px; }
+  .readout-title h2 { margin:0; font-size:16px; }
+  .status { margin:0; max-width:100%; border-radius:5px; padding:3px 8px; background:#263444; color:#cfd9e4; font-size:12px; font-weight:650; }
+  .status.live { background:#193d30; color:#a2ebbf; }
+  .status.demo { background:#4b371b; color:#ffdf9d; }
+  dl { margin:14px 0 10px; }
+  .measure { border-top:1px solid var(--border); padding:11px 0; }
+  .measure:last-child { border-bottom:1px solid var(--border); }
+  dt { margin:0 0 3px; color:var(--muted); font-size:13px; }
+  dd { margin:0; font-variant-numeric:tabular-nums; }
+  .value { font:650 28px/1.2 "Cascadia Mono",Consolas,monospace; color:var(--mint); }
+  #reading-status { font-size:17px; font-weight:600; }
+  .view-options { margin:5px 0 15px; display:flex; align-items:center; gap:8px; font-size:14px; color:var(--muted); }
+  input[type=checkbox] { width:16px; height:16px; margin:0; accent-color:var(--mint); }
+  .port-note { font-size:13px; color:var(--muted); margin:auto 0 0; }
+  .diagnostics { margin:14px 0 0; padding:14px 17px; border:1px solid var(--border); border-radius:10px; background:var(--panel); }
+  .diagnostics summary { font-size:14px; font-weight:650; cursor:pointer; }
+  .diag-grid { display:grid; grid-template-columns:repeat(3, minmax(0,1fr)); gap:10px 14px; margin:12px 0 0; }
+  .diag-grid p { margin:0; min-width:0; font-size:13px; color:var(--muted); }
+  .diag-grid output { display:block; margin-top:3px; color:var(--text); font:14px/1.4 "Cascadia Mono",Consolas,monospace; overflow-wrap:anywhere; }
+  .diag-hint { margin:10px 0 0; color:var(--muted); font-size:13px; }
+  .connection-note { margin:14px 0 0; color:var(--muted); font-size:14px; min-height:1.5em; }
+  .connection-note.error { color:#ffd09d; }
+  @media (max-width:760px) { main { width:min(100% - 28px,1220px); margin-top:22px; } .mast { align-items:flex-start; flex-direction:column; gap:14px; } .layout { grid-template-columns:1fr; } dl { display:grid; grid-template-columns:1fr 1fr; gap:0 13px; } .measure:last-child { border-bottom:0; } .plot-heading { top:11px; left:13px; right:13px; } }
+  @media (max-width:440px) { .plot-heading h2 { font-size:13px; } .plot-legend { gap:7px 12px; padding-inline:12px; } .diag-grid { grid-template-columns:1fr 1fr; } .diag-grid p:last-child { grid-column:1/-1; } }
+</style>
+</head>
+<body>
+<main>
+  <header class="mast">
+    <div><p class="eyebrow">MINI-CHALLENGE 3</p><h1>Sonar Monitor</h1></div>
+    <div class="buttons">
+      <button class="primary" id="connect" type="button">Connect Arduino</button>
+      <button id="demo" type="button" aria-pressed="false">Demo mode</button>
+    </div>
+  </header>
+  <div class="layout">
+    <section class="stage" aria-labelledby="plot-title">
+      <div class="plot-heading"><h2 id="plot-title">Polar scan</h2><small>0–200 cm</small></div>
+      <canvas id="plot" aria-label="Ultrasonic polar scan. The line marks the measured direction, and the dots show recent echoes."></canvas>
+      <div class="plot-legend">
+        <span class="legend-item"><i class="tick" aria-hidden="true"></i>Sweep</span>
+        <span class="legend-item"><i class="pip" aria-hidden="true"></i>Recent echo</span>
+        <span class="legend-item"><i class="pip older" aria-hidden="true"></i>Older echo</span>
+      </div>
+    </section>
+    <aside aria-label="Scan telemetry">
+      <div class="readout-title"><h2>Telemetry</h2><p class="status" id="source-status">Disconnected</p></div>
+      <dl>
+        <div class="measure"><dt>Angle</dt><dd class="value" id="angle">—</dd></div>
+        <div class="measure"><dt>Distance</dt><dd class="value" id="distance">—</dd></div>
+        <div class="measure"><dt>Echo status</dt><dd id="reading-status">Waiting for data</dd></div>
+        <div class="measure"><dt>Scanner state</dt><dd id="scan-status">—</dd></div>
+      </dl>
+      <label class="view-options"><input id="flip" type="checkbox">Mirror left and right</label>
+      <p class="port-note">USB serial · 115200 baud</p>
+    </aside>
+  </div>
+  <p id="notice" class="connection-note" role="status">Close Arduino IDE's Serial Monitor, then connect the board by USB.</p>
+  <details class="diagnostics" id="diagnostics">
+    <summary>Connection diagnostics</summary>
+    <div class="diag-grid">
+      <p>Serial lines<output id="line-count">0</output></p>
+      <p>Valid echoes<output id="echo-count">0</output></p>
+      <p>Latest serial line<output id="last-line">—</output></p>
+    </div>
+    <p class="diag-hint">For a bench test, place a flat target 30–50 cm in front of the HC-SR04. Check 5 V, GND, TRIG to D9, and ECHO to D10.</p>
+  </details>
+</main>
+<script>
+(function () {
+  "use strict";
+
+  const MAX_LINE_LENGTH = 128;
+  const NUMBER = /^\d+(?:\.\d+)?$/;
+  const STATE = /^#\s*(STANDBY|READY|SCANNING|PAUSED)$/;
+
+  function parseLine(line) {
+    if (typeof line !== "string" || line.length > MAX_LINE_LENGTH) return null;
+    const text = line.trim();
+    const state = STATE.exec(text);
+    if (state) return { kind: "state", state: state[1] };
+
+    const fields = text.split(",").map((field) => field.trim());
+    if (fields.length !== 3) return null;
+    const [angleText, distanceText, status] = fields;
+    if (!NUMBER.test(angleText)) return null;
+    const angle = Number(angleText);
+    if (angle > 180) return null;
+
+    if (status === "no_echo" && distanceText === "") {
+      return { kind: "reading", angle, distance: null, status };
+    }
+    if (status !== "ok" && status !== "out_of_range") return null;
+    if (!NUMBER.test(distanceText)) return null;
+    const distance = Number(distanceText);
+    if (!Number.isFinite(distance)) return null;
+    return { kind: "reading", angle, distance, status };
+  }
+
+  function serialSupported() {
+    return Boolean(window.isSecureContext && typeof window.navigator?.serial?.requestPort === "function");
+  }
+
+  function makeLineBuffer(emitRecord, emitLine) {
+    let partial = "";
+    let dropping = false;
+
+    return function push(text) {
+      let start = 0;
+      while (start < text.length) {
+        const newline = text.indexOf("\n", start);
+        const end = newline < 0 ? text.length : newline;
+        if (!dropping) {
+          if (partial.length + end - start > MAX_LINE_LENGTH) {
+            dropping = true;
+            partial = "";
+          } else {
+            partial += text.slice(start, end);
+          }
+        }
+        if (newline < 0) return;
+        if (!dropping) {
+          const record = parseLine(partial);
+          if (partial.trim()) emitLine(partial.trim());
+          if (record) emitRecord(record);
+        }
+        dropping = false;
+        partial = "";
+        start = newline + 1;
+      }
+    };
+  }
+
+  function makeSerialSource({ onRecord = () => {}, onDisconnect = () => {}, onLine = () => {} } = {}) {
+    let active = null;
+
+    async function read(session) {
+      const { port, reader } = session;
+      const decoder = new TextDecoder();
+      const push = makeLineBuffer((record) => {
+        if (!session.closing && !session.disconnect) onRecord(record);
+      }, (line) => {
+        if (!session.closing && !session.disconnect) onLine(line);
+      });
+      const handleDisconnect = () => {
+        session.disconnect = new DOMException("Serial device disconnected.", "NetworkError");
+        reader.cancel().catch(() => {});
+      };
+
+      let readError = null;
+      let closeError = null;
+      port.addEventListener?.("disconnect", handleDisconnect);
+      try {
+        while (!session.closing && !session.disconnect) {
+          const { value, done } = await reader.read();
+          if (done) break;
+          push(decoder.decode(value, { stream: true }));
+        }
+      } catch (error) {
+        readError = error;
+      } finally {
+        port.removeEventListener?.("disconnect", handleDisconnect);
+        reader.releaseLock();
+        session.reader = null;
+        try {
+          await port.close();
+        } catch (error) {
+          closeError = error;
+        }
+        if (active === session) active = null;
+      }
+
+      if (!session.closing) {
+        const reason = session.disconnect || readError || closeError ||
+          new DOMException("Serial stream ended.", "NetworkError");
+        try {
+          onDisconnect(reason);
+        } catch (error) {
+          console.error(error);
+        }
+      }
+      return closeError;
+    }
+
+    async function open() {
+      if (!serialSupported()) {
+        throw new DOMException("Web Serial is unavailable.", "NotSupportedError");
+      }
+      if (active) throw new DOMException("A serial session is already active.", "InvalidStateError");
+      const session = { closing: false, disconnect: null, reader: null, readTask: null };
+      active = session;
+      let port = null;
+      let opened = false;
+
+      try {
+        port = await window.navigator.serial.requestPort();
+        if (session.closing) throw new DOMException("Serial connection cancelled.", "AbortError");
+        await port.open({ baudRate: 115200 });
+        opened = true;
+        if (session.closing) throw new DOMException("Serial connection cancelled.", "AbortError");
+        if (!port.readable) throw new DOMException("Serial input is unavailable.", "NetworkError");
+        session.port = port;
+        session.reader = port.readable.getReader();
+        session.readTask = read(session);
+      } catch (error) {
+        if (opened) await port.close().catch(() => {});
+        if (active === session) active = null;
+        throw error;
+      }
+    }
+
+    async function close() {
+      const session = active;
+      if (!session) return;
+      session.closing = true;
+      if (session.reader) await session.reader.cancel().catch(() => {});
+      if (session.readTask) {
+        const closeError = await session.readTask;
+        if (closeError && !session.disconnect) throw closeError;
+      }
+    }
+
+    return { open, close };
+  }
+
+  window.Challenge3Sonar = { parseLine, serialSupported, makeSerialSource };
+})();
+
+</script>
+<script>
+(() => {
+  "use strict";
+
+  const DISPLAY_RANGE = 200;
+  const MAX_POINT_AGE = 6000;
+  const SCAN_COLOR = "111,238,155";
+  const byId = (id) => document.getElementById(id);
+  const ui = {
+    canvas: byId("plot"), connect: byId("connect"), demo: byId("demo"),
+    notice: byId("notice"), source: byId("source-status"), angle: byId("angle"),
+    distance: byId("distance"), reading: byId("reading-status"), scan: byId("scan-status"),
+    flip: byId("flip"), lineCount: byId("line-count"), echoCount: byId("echo-count"),
+    lastLine: byId("last-line"), diagnostics: byId("diagnostics"),
+  };
+  const ctx = ui.canvas.getContext("2d");
+  const api = window.Challenge3Sonar;
+  const modes = { STANDBY:"Standby", READY:"Ready", SCANNING:"Scanning", PAUSED:"Paused" };
+  const readings = { ok:"Valid echo", no_echo:"No echo", out_of_range:"Outside display range" };
+  const points = new Map();
+  const serial = api.makeSerialSource({ onRecord, onDisconnect, onLine });
+  const openHint = "Close Arduino IDE's Serial Monitor, then connect the board by USB.";
+  const browserHint = "Open this page in desktop Chrome or Edge to use USB serial.";
+  const scanHint = "On the scanner, press POWER to wake the board, then press SCAN.";
+  const sensorHint = "No echoes in the last 10 readings. Check the sensor wiring and try a flat target 30–50 cm away.";
+  let source = "idle";
+  let scanState = null;
+  let latest = null;
+  let direction = 1;
+  let demoTimer = null;
+  let frame = 0;
+  let linesReceived = 0;
+  let echoesReceived = 0;
+  let recognizedRecords = 0;
+  let noEchoStreak = 0;
+  let firstDataTimer = 0;
+
+  function announce(text, error = false) {
+    if (ui.notice.textContent !== text) ui.notice.textContent = text;
+    ui.notice.classList.toggle("error", error);
+  }
+
+  function setSource(next) {
+    source = next;
+    ui.source.textContent = { idle:"Disconnected", connecting:"Connecting", live:"USB live", demo:"Demo data", closing:"Disconnecting" }[next];
+    ui.source.className = "status" + (next === "live" || next === "demo" ? " " + next : "");
+    ui.connect.disabled = !api.serialSupported() || next === "connecting" || next === "closing";
+    ui.connect.textContent = next === "live" ? "Disconnect USB" : "Connect Arduino";
+    ui.demo.disabled = next === "live" || next === "connecting" || next === "closing";
+    ui.demo.textContent = next === "demo" ? "Stop demo" : "Demo mode";
+    ui.demo.setAttribute("aria-pressed", String(next === "demo"));
+  }
+
+  function refreshReadout() {
+    ui.angle.textContent = latest ? latest.angle + "°" : "—";
+    ui.distance.textContent = latest && latest.distance !== null ? latest.distance.toFixed(1) + " cm" : "—";
+    ui.reading.textContent = latest ? readings[latest.status] : "Waiting for data";
+    ui.scan.textContent = scanState ? modes[scanState] : "—";
+  }
+
+  function resetReadings() {
+    points.clear();
+    latest = null;
+    scanState = null;
+    direction = 1;
+    noEchoStreak = 0;
+    refreshReadout();
+    scheduleDraw();
+  }
+
+  function resetDiagnostics() {
+    clearTimeout(firstDataTimer);
+    linesReceived = 0;
+    echoesReceived = 0;
+    recognizedRecords = 0;
+    ui.lineCount.textContent = "0";
+    ui.echoCount.textContent = "0";
+    ui.lastLine.textContent = "—";
+  }
+
+  function onLine(line) {
+    if (source !== "live" && source !== "connecting") return;
+    ui.lineCount.textContent = String(++linesReceived);
+    ui.lastLine.textContent = line;
+  }
+
+  function onRecord(record) {
+    if (source !== "live" && source !== "connecting" && source !== "demo") return;
+    const hardware = source !== "demo";
+    if (hardware) recognizedRecords++;
+    if (record.kind === "state") {
+      if (record.state === "STANDBY") resetReadings();
+      scanState = record.state;
+      if (hardware) {
+        announce({
+          STANDBY: "The board reports Standby. Press POWER, then SCAN.",
+          READY: "The board is ready. Press SCAN to start measuring.",
+          SCANNING: "Scanning started. Waiting for the first measurement.",
+          PAUSED: "Scanning is paused. Press SCAN on the unit to resume.",
+        }[scanState]);
+      }
+    } else {
+      if (latest && latest.angle !== record.angle) direction = Math.sign(record.angle - latest.angle);
+      latest = { ...record, time: performance.now() };
+      scanState = "SCANNING";
+      if (record.status === "ok" && record.distance >= 2 && record.distance <= DISPLAY_RANGE) {
+        points.set(record.angle, latest);
+        if (hardware) {
+          ui.echoCount.textContent = String(++echoesReceived);
+          announce("Receiving live measurements. Green dots mark recent valid echoes.");
+        }
+      } else {
+        points.delete(record.angle);
+      }
+      noEchoStreak = record.status === "no_echo" ? noEchoStreak + 1 : 0;
+      if (hardware && noEchoStreak >= 10) {
+        announce(sensorHint, true);
+      } else if (hardware && record.status === "out_of_range") {
+        announce("Echo received outside the 2–200 cm display range. Move the target closer or farther as needed.");
+      }
+    }
+    refreshReadout();
+    scheduleDraw();
+  }
+
+  function onDisconnect() {
+    if (source !== "live" && source !== "connecting") return;
+    setSource("idle");
+    resetReadings();
+    clearTimeout(firstDataTimer);
+    announce("The serial connection was interrupted. Check the USB cable and reconnect.", true);
+  }
+
+  function stopDemo() {
+    if (demoTimer !== null) clearInterval(demoTimer);
+    demoTimer = null;
+    resetReadings();
+  }
+
+  function toggleDemo() {
+    if (source === "demo") {
+      stopDemo();
+      setSource("idle");
+      announce(api.serialSupported() ? openHint : browserHint);
+      return;
+    }
+    resetReadings();
+    resetDiagnostics();
+    setSource("demo");
+    announce("Demo data shows two example targets. Connect the Arduino to see real echoes.");
+    let angle = 10;
+    let step = 5;
+    function sample() {
+      const a = angle;
+      const nearTarget = a >= 40 && a <= 65;
+      const farTarget = a >= 115 && a <= 140;
+      const distance = nearTarget ? 68 + Math.abs(a - 55) / 3 : farTarget ? 135 + Math.abs(a - 125) / 2 : null;
+      onRecord(api.parseLine(distance === null ? a + ",,no_echo" : a + "," + distance.toFixed(1) + ",ok"));
+      if (angle === 170 || (angle === 10 && step < 0)) step = -step;
+      angle += step;
+    }
+    sample();
+    demoTimer = setInterval(sample, 90);
+  }
+
+  async function toggleConnection() {
+    if (source === "live") {
+      setSource("closing");
+      clearTimeout(firstDataTimer);
+      try {
+        await serial.close();
+        setSource("idle");
+        resetReadings();
+        announce(openHint);
+      } catch {
+        setSource("idle");
+        resetReadings();
+        announce("The serial port did not close cleanly. Reconnect the USB cable before trying again.", true);
+      }
+      return;
+    }
+    if (source !== "idle" && source !== "demo") return;
+    stopDemo();
+    resetDiagnostics();
+    setSource("connecting");
+    announce("Choose the Arduino's port in the browser dialog.");
+    try {
+      await serial.open();
+      if (source !== "connecting") return;
+      setSource("live");
+      if (!recognizedRecords) announce(scanHint);
+      firstDataTimer = setTimeout(() => {
+        if (source !== "live" || recognizedRecords) return;
+        ui.diagnostics.open = true;
+        if (linesReceived) {
+          announce("The port is sending text in a different format. Check that the Challenge 3 sketch is loaded.", true);
+        } else {
+          announce("The USB port is open but no data has arrived. " + scanHint, true);
+        }
+      }, 2800);
+    } catch (error) {
+      setSource("idle");
+      if (error.name === "NotFoundError" || error.name === "AbortError") {
+        announce("No port was selected. Check the USB data cable and try again.");
+      } else if (error.name === "SecurityError" || error.name === "NotSupportedError") {
+        announce(browserHint, true);
+      } else {
+        announce("Could not open the port. Close Arduino IDE's Serial Monitor and other serial tabs before reconnecting.", true);
+      }
+    }
+  }
+
+  function scheduleDraw() {
+    if (!frame) frame = requestAnimationFrame(draw);
+  }
+
+  function draw(now) {
+    frame = 0;
+    const width = ui.canvas.clientWidth;
+    const height = ui.canvas.clientHeight;
+    if (!width || !height) return;
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const pixelWidth = Math.round(width * dpr);
+    const pixelHeight = Math.round(height * dpr);
+    if (ui.canvas.width !== pixelWidth || ui.canvas.height !== pixelHeight) {
+      ui.canvas.width = pixelWidth;
+      ui.canvas.height = pixelHeight;
+    }
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, width, height);
+    const origin = { x: width / 2, y: height - 48 };
+    const radius = Math.min(width / 2 - (width < 460 ? 35 : 61), origin.y - 50);
+    const radians = (degrees) => degrees * Math.PI / 180;
+    const screenAngle = (angle) => ui.flip.checked ? 180 - angle : angle;
+    function polar(angle, distance) {
+      const a = radians(angle);
+      return [origin.x + distance * Math.cos(a), origin.y - distance * Math.sin(a)];
+    }
+    function line(a, b, color, width = 1) {
+      ctx.beginPath();
+      ctx.moveTo(...a);
+      ctx.lineTo(...b);
+      ctx.strokeStyle = color;
+      ctx.lineWidth = width;
+      ctx.stroke();
+    }
+    function text(value, x, y, color = "#a0c2bb", align = "center") {
+      ctx.fillStyle = color;
+      ctx.textAlign = align;
+      ctx.font = (width < 460 ? 11 : 13) + "px Cascadia Mono, Consolas, monospace";
+      ctx.fillText(value, x, y);
+    }
+
+    ctx.lineWidth = 1;
+    ctx.strokeStyle = "#31584f";
+    for (const cm of [50, 100, 150, 200]) {
+      const r = cm / DISPLAY_RANGE * radius;
+      ctx.beginPath();
+      ctx.arc(origin.x, origin.y, r, Math.PI, 2*Math.PI);
+      ctx.stroke();
+    }
+    for (const angle of [0, 30, 60, 90, 120, 150, 180]) {
+      const screen = screenAngle(angle);
+      const a = polar(screen, radius);
+      const b = polar(screen, radius + 15);
+      line([origin.x, origin.y], a, angle === 90 ? "#31584f" : "#244740");
+      text(angle + "°", b[0], b[1] + 4);
+    }
+    for (const cm of [50, 100, 150, 200]) {
+      const x = origin.x + cm / DISPLAY_RANGE * radius;
+      line([x, origin.y], [x, origin.y + 5], "#527d71");
+      text(String(cm), x, origin.y + 22, "#8eada6");
+    }
+    text("cm", origin.x + Math.min(radius, width/2-30) + 16, origin.y + 22, "#8eada6", "left");
+
+    const fresh = latest && now - latest.time < MAX_POINT_AGE;
+    if (latest && !fresh && scanState === "SCANNING") ui.reading.textContent = "Data stopped";
+    const showSweep = latest && (fresh || scanState === "PAUSED");
+    if (showSweep) {
+      const a = screenAngle(latest.angle);
+      const trail = (ui.flip.checked ? -direction : direction) * 12;
+      for (let step = 10; step >= 1; step--) {
+        const wedge = Math.min(180, Math.max(0, a - trail * step/10));
+        line([origin.x, origin.y], polar(wedge, radius), "rgba(" + SCAN_COLOR + "," + (0.045 + (10-step)*0.012) + ")", 2.5);
+      }
+      line([origin.x, origin.y], polar(a, radius), scanState === "PAUSED" ? "#557f6b" : "#78e8a4", 1.7);
+    }
+
+    let fading = false;
+    for (const [angle, point] of points) {
+      const age = now - point.time;
+      if (age >= MAX_POINT_AGE) {
+        points.delete(angle);
+        continue;
+      }
+      fading = true;
+      const [x, y] = polar(screenAngle(angle), point.distance / DISPLAY_RANGE * radius);
+      const alpha = 1 - age / MAX_POINT_AGE;
+      const size = width < 460 ? 2.65 : 3.3;
+      ctx.fillStyle = "rgba(114,249,165," + (0.2 + alpha * 0.76) + ")";
+      ctx.shadowColor = "rgba(110,246,157," + alpha + ")";
+      ctx.shadowBlur = 10 * alpha;
+      ctx.beginPath();
+      ctx.arc(x, y, size, 0, 2*Math.PI);
+      ctx.fill();
+    }
+    ctx.shadowBlur = 0;
+    ctx.fillStyle = "#e0f7ec";
+    ctx.beginPath();
+    ctx.arc(origin.x, origin.y, 3.3, 0, 2*Math.PI);
+    ctx.fill();
+    if (fading || (showSweep && scanState === "SCANNING")) scheduleDraw();
+  }
+
+  ui.connect.addEventListener("click", toggleConnection);
+  ui.demo.addEventListener("click", toggleDemo);
+  ui.flip.addEventListener("change", scheduleDraw);
+  new ResizeObserver(scheduleDraw).observe(ui.canvas);
+  if (!api.serialSupported()) announce(browserHint + " Demo mode is available here.");
+  setSource("idle");
+  refreshReadout();
+  scheduleDraw();
+})();
+</script>
+</body>
+</html>
