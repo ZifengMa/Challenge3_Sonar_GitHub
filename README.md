@@ -4,6 +4,13 @@ An Arduino UNO R4 WiFi turns an HC-SR04 ultrasonic sensor with an SG90 servo. At
 
 To try the display without hardware, select **Demo mode** in the [live Sonar Monitor](https://challenge3-sonar-viewer.splendidsun.chatgpt.site/).
 
+## Team
+
+- Aziz Alshammari
+- Omar Boareki
+- Turki Fayrouz
+- Zifeng Ma
+
 ## Repository contents
 
 | File | Purpose |
