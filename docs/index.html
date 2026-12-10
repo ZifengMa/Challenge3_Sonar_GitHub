@@ -19,7 +19,7 @@
   button.primary { background:var(--mint); border-color:var(--mint); color:#082217; }
   button.primary:hover:not([disabled]) { background:#b2ffda; }
   button:disabled { opacity:.5; cursor:default; }
-  button:focus-visible, input:focus-visible { outline:2px solid #adeec9; outline-offset:3px; }
+  button:focus-visible, input:focus-visible, select:focus-visible { outline:2px solid #adeec9; outline-offset:3px; }
   .layout { display:grid; grid-template-columns:minmax(0,1fr) 276px; gap:16px; }
   .stage { position:relative; min-width:0; overflow:hidden; border:1px solid var(--border); border-radius:13px; background:radial-gradient(ellipse at 50% 91%,#13352f 0%,#10212a 50%,#111b28 90%); }
   .plot-heading { position:absolute; top:16px; left:20px; right:20px; display:flex; justify-content:space-between; align-items:center; gap:12px; pointer-events:none; }
@@ -45,6 +45,9 @@
   .value { font:650 28px/1.2 "Cascadia Mono",Consolas,monospace; color:var(--mint); }
   #reading-status { font-size:17px; font-weight:600; }
   .view-options { margin:5px 0 15px; display:flex; align-items:center; gap:8px; font-size:14px; color:var(--muted); }
+  .distance-options { margin:0 0 12px; display:grid; gap:5px; color:var(--muted); font-size:14px; }
+  .distance-options select { appearance:none; width:100%; border:1px solid #3b5066; border-radius:6px; padding:7px 33px 7px 9px; color:var(--text); font:inherit; background:linear-gradient(45deg,transparent 50%,var(--muted) 50%) right 15px center/5px 5px no-repeat,linear-gradient(135deg,var(--muted) 50%,transparent 50%) right 10px center/5px 5px no-repeat,#172638; }
+  .distance-options small { font-size:13px; }
   input[type=checkbox] { width:16px; height:16px; margin:0; accent-color:var(--mint); }
   .port-note { font-size:13px; color:var(--muted); margin:auto 0 0; }
   .diagnostics { margin:14px 0 0; padding:14px 17px; border:1px solid var(--border); border-radius:10px; background:var(--panel); }
@@ -86,6 +89,14 @@
         <div class="measure"><dt>Echo status</dt><dd id="reading-status">Waiting for data</dd></div>
         <div class="measure"><dt>Scanner state</dt><dd id="scan-status">—</dd></div>
       </dl>
+      <div class="distance-options">
+        <label for="distance-scale">Distance correction</label>
+        <select id="distance-scale" aria-describedby="distance-scale-hint">
+          <option value="1">Standard (×1)</option>
+          <option value="0.1">Divide by 10 (×0.1)</option>
+        </select>
+        <small id="distance-scale-hint">Applied to USB readings only.</small>
+      </div>
       <label class="view-options"><input id="flip" type="checkbox">Mirror left and right</label>
       <p class="port-note">USB serial · 115200 baud</p>
     </aside>
@@ -267,6 +278,8 @@
   "use strict";
 
   const DISPLAY_RANGE = 200;
+  const MIN_DISTANCE = 2;
+  const SCALE_PARAMETER = "distanceScale";
   const MAX_POINT_AGE = 6000;
   const SCAN_COLOR = "111,238,155";
   const byId = (id) => document.getElementById(id);
@@ -275,7 +288,7 @@
     notice: byId("notice"), source: byId("source-status"), angle: byId("angle"),
     distance: byId("distance"), reading: byId("reading-status"), scan: byId("scan-status"),
     flip: byId("flip"), lineCount: byId("line-count"), echoCount: byId("echo-count"),
-    lastLine: byId("last-line"), diagnostics: byId("diagnostics"),
+    lastLine: byId("last-line"), diagnostics: byId("diagnostics"), distanceScale: byId("distance-scale"),
   };
   const ctx = ui.canvas.getContext("2d");
   const api = window.Challenge3Sonar;
@@ -288,6 +301,7 @@
   const scanHint = "On the scanner, press POWER to wake the board, then press SCAN.";
   const sensorHint = "No echoes in the last 10 readings. Check the sensor wiring and try a flat target 30–50 cm away.";
   let source = "idle";
+  let useTenthScale = new URLSearchParams(window.location.search).get(SCALE_PARAMETER) === "0.1";
   let scanState = null;
   let latest = null;
   let direction = 1;
@@ -315,11 +329,43 @@
     ui.demo.setAttribute("aria-pressed", String(next === "demo"));
   }
 
+  function displayDistance(record) {
+    return useTenthScale && source !== "demo" && record.distance !== null
+      ? record.distance / 10
+      : record.distance;
+  }
+
+  function inDisplayRange(distance) {
+    return distance >= MIN_DISTANCE && distance <= DISPLAY_RANGE;
+  }
+
+  function displayStatus(record, distance) {
+    if (!useTenthScale || source === "demo" || distance === null) return record.status;
+    return inDisplayRange(distance) ? "ok" : "out_of_range";
+  }
+
   function refreshReadout() {
+    const distance = latest ? displayDistance(latest) : null;
     ui.angle.textContent = latest ? latest.angle + "°" : "—";
-    ui.distance.textContent = latest && latest.distance !== null ? latest.distance.toFixed(1) + " cm" : "—";
-    ui.reading.textContent = latest ? readings[latest.status] : "Waiting for data";
+    ui.distance.textContent = distance === null ? "—" : distance.toFixed(1) + " cm";
+    ui.reading.textContent = latest ? readings[displayStatus(latest, distance)] : "Waiting for data";
     ui.scan.textContent = scanState ? modes[scanState] : "—";
+  }
+
+  function changeDistanceScale() {
+    useTenthScale = ui.distanceScale.value === "0.1";
+    const url = new URL(window.location.href);
+    if (useTenthScale) url.searchParams.set(SCALE_PARAMETER, "0.1");
+    else url.searchParams.delete(SCALE_PARAMETER);
+    try {
+      window.history.replaceState(null, "", url);
+    } catch {
+      // The selector still works in browsers that restrict local file history.
+    }
+    echoesReceived = 0;
+    ui.echoCount.textContent = "0";
+    refreshReadout();
+    scheduleDraw();
   }
 
   function resetReadings() {
@@ -367,19 +413,19 @@
       if (latest && latest.angle !== record.angle) direction = Math.sign(record.angle - latest.angle);
       latest = { ...record, time: performance.now() };
       scanState = "SCANNING";
-      if (record.status === "ok" && record.distance >= 2 && record.distance <= DISPLAY_RANGE) {
-        points.set(record.angle, latest);
-        if (hardware) {
-          ui.echoCount.textContent = String(++echoesReceived);
-          announce("Receiving live measurements. Green dots mark recent valid echoes.");
-        }
-      } else {
-        points.delete(record.angle);
+      if (record.distance === null) points.delete(record.angle);
+      else points.set(record.angle, latest);
+
+      const distance = displayDistance(record);
+      const status = displayStatus(record, distance);
+      if (hardware && status === "ok" && inDisplayRange(distance)) {
+        ui.echoCount.textContent = String(++echoesReceived);
+        announce("Receiving live measurements. Green dots mark recent valid echoes.");
       }
       noEchoStreak = record.status === "no_echo" ? noEchoStreak + 1 : 0;
       if (hardware && noEchoStreak >= 10) {
         announce(sensorHint, true);
-      } else if (hardware && record.status === "out_of_range") {
+      } else if (hardware && status === "out_of_range") {
         announce("Echo received outside the 2–200 cm display range. Move the target closer or farther as needed.");
       }
     }
@@ -557,8 +603,10 @@
         points.delete(angle);
         continue;
       }
+      const distance = displayDistance(point);
+      if (displayStatus(point, distance) !== "ok" || !inDisplayRange(distance)) continue;
       fading = true;
-      const [x, y] = polar(screenAngle(angle), point.distance / DISPLAY_RANGE * radius);
+      const [x, y] = polar(screenAngle(angle), distance / DISPLAY_RANGE * radius);
       const alpha = 1 - age / MAX_POINT_AGE;
       const size = width < 460 ? 2.65 : 3.3;
       ctx.fillStyle = "rgba(114,249,165," + (0.2 + alpha * 0.76) + ")";
@@ -579,6 +627,8 @@
   ui.connect.addEventListener("click", toggleConnection);
   ui.demo.addEventListener("click", toggleDemo);
   ui.flip.addEventListener("change", scheduleDraw);
+  ui.distanceScale.value = useTenthScale ? "0.1" : "1";
+  ui.distanceScale.addEventListener("change", changeDistanceScale);
   new ResizeObserver(scheduleDraw).observe(ui.canvas);
   if (!api.serialSupported()) announce(browserHint + " Demo mode is available here.");
   setSource("idle");
