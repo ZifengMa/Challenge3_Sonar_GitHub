@@ -2,7 +2,7 @@
 
 An Arduino UNO R4 WiFi turns an HC-SR04 ultrasonic sensor with an SG90 servo. At each scan angle, it times the returning echo to estimate distance and sends the angle, distance, and echo status over USB. The English-language Sonar Monitor plots recent echoes on a polar display and shows the live reading, scanner state, and connection diagnostics.
 
-Select **Demo mode** to try the 1–100 cm radar display without hardware. For live measurements, connect the Arduino by USB to the computer running the browser. [Open the live Sonar Monitor](https://challenge3-sonar-viewer.splendidsun.chatgpt.site/)
+Select **Demo mode** to try the 0–100 cm radar display without hardware. For live measurements, connect the Arduino by USB to the computer running the browser. [Open the live Sonar Monitor](https://challenge3-sonar-viewer.splendidsun.chatgpt.site/)
 
 ## Team
 
@@ -15,7 +15,7 @@ Select **Demo mode** to try the 1–100 cm radar display without hardware. For l
 
 | File | Purpose |
 | --- | --- |
-| [`docs/index.html`](docs/index.html) | Complete Sonar Monitor with a 1–100 cm polar plot, Web Serial, distance correction, and a browser demo. |
+| [`docs/index.html`](docs/index.html) | Complete Sonar Monitor with a 0–100 cm polar plot, Web Serial, selectable distance correction, and a browser demo. |
 | [`firmware/Challenge3_UNO_R4_WiFi/Challenge3_UNO_R4_WiFi.ino`](firmware/Challenge3_UNO_R4_WiFi/Challenge3_UNO_R4_WiFi.ino) | Arduino sketch for the physical scanner. Keep the sketch in its identically named folder. |
 | [`enclosure/`](enclosure/) | V3 printing and assembly guide, six individual STL parts, and a complete print plate. |
 | [`assets/`](assets/) | Design and wiring diagrams, breadboard prototype photo, firmware flow, and enclosure previews. |
@@ -104,14 +104,15 @@ angle_deg,distance_cm,status
 
 ### Radar scale and distance correction
 
-The radar draws numeric echoes in the **1–100 cm** window, with rings at **10, 25, 50, 75, and 100 cm**. The same corrected distance drives the readout and the point position.
+The radar starts at **0 cm** in the centre and ends at **100 cm** on the outer ring. It draws rings at **10, 25, 50, 75, and 100 cm**. The readout and point position use the same distance. By default, this is the original centimetre value from the Arduino.
 
 | Setting | Effect on USB readings | Example from raw serial |
 | --- | --- | --- |
-| **Calibrated (×0.2)** | Default prototype setting. Multiplies the distance by 0.2. | A raw `100.0` appears as **20.0 cm**. |
-| **Standard (×1)** | Uses the raw distance in centimetres. | A raw `100.0` appears as **100.0 cm**, on the outer ring. |
+| **Standard (×1)** | Default. Uses the raw distance in centimetres. | A raw `100.0` appears as **100.0 cm**, on the outer ring. |
+| **Calibrated (×0.1)** | Optional prototype multiplier. | A raw `100.0` appears as **10.0 cm**. |
+| **Calibrated (×0.2)** | Optional prototype multiplier. | A raw `100.0` appears as **20.0 cm**. |
 
-A numeric result outside the display window appears in telemetry with **Outside display range**. **Connection diagnostics → Latest serial line** shows the Arduino's original line. Use **Standard (×1)** when testing whether the firmware already reports the correct distance. The prototype multiplier is a browser setting that can be checked against tape measurements on the assembled scanner.
+A numeric result outside the display window appears in telemetry with **Outside display range**. **Connection diagnostics → Latest serial line** shows the Arduino's original line. Use **Standard (×1)** when comparing firmware readings with tape measurements. Use a prototype multiplier only after checking it against known distances.
 
 ## Flash the Arduino
 
@@ -146,7 +147,7 @@ Use the checks below to evaluate the physical scanner. The ±10 cm criterion com
 | Controls and LED | From standby, press **POWER**, then **SCAN**. Pause, resume, and return to standby. | The LED lights during scanning, readings stop on pause, and the servo returns to its 90° command in standby. |
 | Live display and calibration | Compare readings at about 30 and 50 cm. Record the raw serial line, selected correction, displayed value, and point position at each distance. | The point follows the displayed distance and matches the expected direction. Compare the corrected readout against the tape measurement at both distances. |
 
-The sketch has been compiled for UNO R4 WiFi. The viewer passed demo and simulated USB tests, including **100.0 → 20.0 cm** with the calibrated setting. The STL meshes passed watertightness and layout checks. Physical print fit and measured distance accuracy are bench checks for the assembled scanner.
+The sketch has been compiled for UNO R4 WiFi. The viewer passed demo and simulated USB tests, including a raw **100.0 cm** reading plotted on the **100 cm** ring in Standard mode. The STL meshes passed watertightness and layout checks. Physical print fit and measured distance accuracy are bench checks for the assembled scanner.
 
 ## Troubleshooting
 
@@ -157,7 +158,7 @@ The sketch has been compiled for UNO R4 WiFi. The viewer passed demo and simulat
 | The port is present but fails to open | Close Serial Monitor, Serial Plotter, and other tabs or apps using the board. Then reconnect from the page. |
 | Connected and waiting for data | From startup or **Standby**, press **POWER**, then **SCAN**. From **Ready** or **Paused**, press **SCAN**. While the servo is sweeping, check the incoming lines counter under **Connection diagnostics**. If necessary, disconnect the page and test the same port in Serial Monitor at 115200 baud. |
 | Repeated **No echo** | Check HC-SR04 5 V and GND. Verify TRIG is on D9 and ECHO is on D10. Face the sensor squarely at a flat target 30–50 cm away and clear any obstruction in front of the transducers. |
-| **Outside display range** | Check the selected multiplier and the raw serial line. The polar plot uses the corrected **1–100 cm** window. |
+| **Outside display range** | Check the selected multiplier and the raw serial line. The polar plot uses the **0–100 cm** display window. |
 | Distance differs from a tape measurement | Use a flat target facing the sensor near the middle of the sweep, then compare the raw serial value and the displayed value at two known distances. |
 | Servo jitters or the board resets | Check servo power and ground. If needed, use a separate regulated 5 V servo supply with a common ground. Check that the cables and enclosure allow the full sweep. |
 

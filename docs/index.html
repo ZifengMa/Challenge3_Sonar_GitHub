@@ -73,8 +73,8 @@
   </header>
   <div class="layout">
     <section class="stage" aria-labelledby="plot-title">
-      <div class="plot-heading"><h2 id="plot-title">Polar scan</h2><small>1–100 cm</small></div>
-      <canvas id="plot" aria-label="Ultrasonic polar scan from 1 to 100 cm. The line marks the measured direction, and the dots show recent echoes."></canvas>
+      <div class="plot-heading"><h2 id="plot-title">Polar scan</h2><small>0–100 cm</small></div>
+      <canvas id="plot" aria-label="Ultrasonic polar scan from 0 to 100 cm. The line marks the measured direction, and the dots show recent echoes."></canvas>
       <div class="plot-legend">
         <span class="legend-item"><i class="tick" aria-hidden="true"></i>Sweep</span>
         <span class="legend-item"><i class="pip" aria-hidden="true"></i>Recent echo</span>
@@ -92,8 +92,9 @@
       <div class="distance-options">
         <label for="distance-scale">Distance correction</label>
         <select id="distance-scale" aria-describedby="distance-scale-hint">
-          <option value="1">Standard (×1)</option>
-          <option value="0.2" selected>Calibrated (×0.2)</option>
+          <option value="1" selected>Standard (×1)</option>
+          <option value="0.1">Calibrated (×0.1)</option>
+          <option value="0.2">Calibrated (×0.2)</option>
         </select>
         <small id="distance-scale-hint">Applied to USB readings only.</small>
       </div>
@@ -278,9 +279,9 @@
   "use strict";
 
   const DISPLAY_RANGE = 100;
-  const MIN_DISTANCE = 1;
-  const DISPLAY_TICKS = [10, 25, 50, 75, DISPLAY_RANGE];
-  const CALIBRATED_DISTANCE_SCALE = 0.2;
+  const MIN_DISTANCE = 0;
+  const RING_DISTANCES = [10, 25, 50, 75, DISPLAY_RANGE];
+  const RULER_TICKS = [MIN_DISTANCE, ...RING_DISTANCES];
   const SCALE_PARAMETER = "distanceScale";
   const MAX_POINT_AGE = 6000;
   const SCAN_COLOR = "111,238,155";
@@ -303,7 +304,8 @@
   const scanHint = "On the scanner, press POWER to wake the board, then press SCAN.";
   const sensorHint = "No echoes in the last 10 readings. Check the sensor wiring and try a flat target 30–50 cm away.";
   let source = "idle";
-  let distanceScale = new URLSearchParams(window.location.search).get(SCALE_PARAMETER) === "1" ? 1 : CALIBRATED_DISTANCE_SCALE;
+  const requestedScale = new URLSearchParams(window.location.search).get(SCALE_PARAMETER);
+  let distanceScale = ["0.1", "0.2"].includes(requestedScale) ? Number(requestedScale) : 1;
   let scanState = null;
   let latest = null;
   let direction = 1;
@@ -338,7 +340,7 @@
   }
 
   function inDisplayRange(distance) {
-    return distance >= MIN_DISTANCE && distance <= DISPLAY_RANGE;
+    return distance !== null && distance >= MIN_DISTANCE && distance <= DISPLAY_RANGE;
   }
 
   function displayStatus(distance) {
@@ -355,10 +357,10 @@
   }
 
   function changeDistanceScale() {
-    distanceScale = ui.distanceScale.value === "1" ? 1 : CALIBRATED_DISTANCE_SCALE;
+    distanceScale = Number(ui.distanceScale.value);
     const url = new URL(window.location.href);
-    if (distanceScale === 1) url.searchParams.set(SCALE_PARAMETER, "1");
-    else url.searchParams.delete(SCALE_PARAMETER);
+    if (distanceScale === 1) url.searchParams.delete(SCALE_PARAMETER);
+    else url.searchParams.set(SCALE_PARAMETER, String(distanceScale));
     try {
       window.history.replaceState(null, "", url);
     } catch {
@@ -428,7 +430,7 @@
       if (hardware && noEchoStreak >= 10) {
         announce(sensorHint, true);
       } else if (hardware && status === "out_of_range") {
-        announce("Echo received outside the 1–100 cm display range. Move the target closer or farther as needed.");
+        announce("Echo received outside the 0–100 cm display range. Move the target closer or farther as needed.");
       }
     }
     refreshReadout();
@@ -565,7 +567,7 @@
 
     ctx.lineWidth = 1;
     ctx.strokeStyle = "#31584f";
-    for (const cm of DISPLAY_TICKS) {
+    for (const cm of RING_DISTANCES) {
       const r = cm / DISPLAY_RANGE * radius;
       ctx.beginPath();
       ctx.arc(origin.x, origin.y, r, Math.PI, 2*Math.PI);
@@ -578,7 +580,7 @@
       line([origin.x, origin.y], a, angle === 90 ? "#31584f" : "#244740");
       text(angle + "°", b[0], b[1] + 4);
     }
-    for (const cm of DISPLAY_TICKS) {
+    for (const cm of RULER_TICKS) {
       const x = origin.x + cm / DISPLAY_RANGE * radius;
       line([x, origin.y], [x, origin.y + 5], "#527d71");
       text(String(cm), x, origin.y + 22, "#8eada6");
