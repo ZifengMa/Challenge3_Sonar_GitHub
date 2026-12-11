@@ -2,7 +2,7 @@
 
 An Arduino UNO R4 WiFi turns an HC-SR04 ultrasonic sensor with an SG90 servo. At each scan angle, it times the returning echo to estimate distance and sends the angle, distance, and echo status over USB. The English-language Sonar Monitor plots recent echoes on a polar display and shows the live reading, scanner state, and connection diagnostics.
 
-To try the display without hardware, select **Demo mode** in the [live Sonar Monitor](https://challenge3-sonar-viewer.splendidsun.chatgpt.site/).
+Select **Demo mode** to try the 1–100 cm radar display without hardware. For live measurements, connect the Arduino by USB to the computer running the browser. [Open the live Sonar Monitor](https://challenge3-sonar-viewer.splendidsun.chatgpt.site/)
 
 ## Team
 
@@ -15,10 +15,10 @@ To try the display without hardware, select **Demo mode** in the [live Sonar Mon
 
 | File | Purpose |
 | --- | --- |
-| [`docs/index.html`](docs/index.html) | Complete Sonar Monitor. The HTML, CSS, and JavaScript are in one file. GitHub Pages can serve it directly. |
+| [`docs/index.html`](docs/index.html) | Complete Sonar Monitor with a 1–100 cm polar plot, Web Serial, distance correction, and a browser demo. |
 | [`firmware/Challenge3_UNO_R4_WiFi/Challenge3_UNO_R4_WiFi.ino`](firmware/Challenge3_UNO_R4_WiFi/Challenge3_UNO_R4_WiFi.ino) | Arduino sketch for the physical scanner. Keep the sketch in its identically named folder. |
-| [`assets/`](assets/) | Design overview, hardware signal flow, breadboard prototype photo, and firmware flow. |
-| [`README.md`](README.md) | Setup, operation, troubleshooting, and publishing instructions. |
+| [`enclosure/`](enclosure/) | V3 printing and assembly guide, six individual STL parts, and a complete print plate. |
+| [`assets/`](assets/) | Design and wiring diagrams, breadboard prototype photo, firmware flow, and enclosure previews. |
 
 ## System design
 
@@ -60,15 +60,27 @@ The Arduino uses its internal pull-ups for both buttons. Each button connects it
 
 Use the wiring table to identify the pin assignments when reproducing the prototype.
 
+## V3 enclosure and 3D printing
+
+![Assembled V3 sonar enclosure with its rotating sensor head, blue trim, two buttons, and green LED](assets/enclosure-assembly.png)
+
+*Figure 4. CAD view of the assembled case and controls.*
+
+The enclosure is **120 × 100 × 94.8 mm** before adding rubber feet. The base holds a bare UNO R4 WiFi. The removable lid supports the SG90, and the rotating two-piece head protects the HC-SR04 board while exposing both transducers. The front panel takes two **12 mm threaded, normally open momentary buttons** and one **5 mm LED**.
+
+- The [combined STL](enclosure/00_Challenge3_Enclosure_All_Parts.stl) places all six parts on one **226 × 211 mm** footprint. Allow at least about **235 × 220 mm** of usable print area for this layout.
+- For a smaller bed, separate colours, or individual fit checks, use the six STL files listed in the [printing and assembly guide](enclosure/README.md). The guide includes hardware sizes, print orientations, and assembly order.
+- Refer to the [exploded CAD view](assets/enclosure-exploded.png) when fitting the blue trim, lid, servo pedestal, and sensor cover.
+
 ## Firmware flow and serial output
 
 ![Firmware flowchart showing button debouncing, scan-state checks, echo timing, distance classification, and the repeat loop](assets/firmware-flow.jpg)
 
-*Figure 4. Arduino firmware flow from standby through scanning, echo measurement, and USB reporting.*
+*Figure 5. Arduino firmware flow from standby through scanning, echo measurement, and USB reporting.*
 
 The firmware debounces the buttons for 25 ms. In scanning mode, it gives the servo 400 ms to settle on the first angle and 80 ms per step or after resume. It then triggers the HC-SR04 and waits up to 26 ms for an echo pulse. An echo time in microseconds divided by 58 gives the approximate distance in centimetres.
 
-For each angle, the Arduino sends one reading over USB serial at **115200 baud**. The browser reads the stream using Web Serial and plots valid returns from **2–200 cm** on a 0–200 cm scale. Live measurements go directly from the attached board to the local browser.
+For each angle, the Arduino sends a raw distance and status over USB serial at **115200 baud**. The firmware labels raw distances from **2–200 cm** as `ok`. The browser applies its own display range after the selected distance correction.
 
 Example serial output
 
@@ -85,10 +97,21 @@ angle_deg,distance_cm,status
 
 | Status | Meaning |
 | --- | --- |
-| `ok` | An echo produced a distance from 2 to 200 cm. The monitor plots the return. |
+| `ok` | The firmware received an echo with a raw distance from 2 to 200 cm. |
 | `no_echo` | The echo wait timed out. The distance field is empty. |
-| `out_of_range` | The sensor returned a distance outside the monitor's display window. The reading is reported without a plotted point. |
+| `out_of_range` | The firmware received an echo with a raw distance outside 2–200 cm and still sent the numeric value. |
 | Line beginning with `#` | A scanner state message. The possible states are `STANDBY`, `READY`, `SCANNING`, and `PAUSED`. |
+
+### Radar scale and distance correction
+
+The radar draws numeric echoes in the **1–100 cm** window, with rings at **10, 25, 50, 75, and 100 cm**. The same corrected distance drives the readout and the point position.
+
+| Setting | Effect on USB readings | Example from raw serial |
+| --- | --- | --- |
+| **Calibrated (×0.2)** | Default prototype setting. Multiplies the distance by 0.2. | A raw `100.0` appears as **20.0 cm**. |
+| **Standard (×1)** | Uses the raw distance in centimetres. | A raw `100.0` appears as **100.0 cm**, on the outer ring. |
+
+A numeric result outside the display window appears in telemetry with **Outside display range**. **Connection diagnostics → Latest serial line** shows the Arduino's original line. Use **Standard (×1)** when testing whether the firmware already reports the correct distance. The prototype multiplier is a browser setting that can be checked against tape measurements on the assembled scanner.
 
 ## Flash the Arduino
 
@@ -102,15 +125,15 @@ The board target is `arduino:renesas_uno:unor4wifi`. The firmware has been compi
 
 ## Run live detection
 
-1. In desktop Chrome or Edge, open the [Sonar Monitor](https://challenge3-sonar-viewer.splendidsun.chatgpt.site/).
+1. Plug the Arduino into the computer with a USB data cable. Open the detector in desktop Chrome or Edge on that computer. [Sonar Monitor](https://challenge3-sonar-viewer.splendidsun.chatgpt.site/)
 2. Select **Connect Arduino** and choose the board's serial port. Use the HTTPS site or a local `localhost` preview for Web Serial. [Chrome Web Serial documentation](https://developer.chrome.com/docs/capabilities/serial)
 3. Press **POWER** on the scanner to enter **Ready**, then press **SCAN**. The green LED turns on and the servo sweeps from 10° to 170° and back in 5° steps.
-4. Put a broad, flat target about 30–50 cm in front of the sensor. When the sensor points at the target, check for **Valid echo**, a plausible distance, and a point on the polar display.
+4. Put a broad, flat target about 30–50 cm in front of the sensor. Start with **Standard (×1)** to compare the raw reading against the measured distance. Check near the centre of the sweep while the sensor faces the target, then select the correction that matches your measurements.
 5. Press **SCAN** to pause or resume. Press **POWER** to return to standby and command the servo back to 90°. The POWER button controls software standby. The electronics stay powered.
 
 The monitor shows the commanded servo angle as an estimate of the sensor's direction. Use **Mirror left and right** if the display moves opposite to your physical setup.
 
-**Demo mode** generates example returns in the browser. It lets you test the display without connecting an Arduino.
+**Demo mode** generates two example targets in each visitor's browser. A visitor can use the demo without hardware. Live mode reads the board attached to the computer running that browser.
 
 ## Evaluation plan
 
@@ -118,12 +141,12 @@ Use the checks below to evaluate the physical scanner. The ±10 cm criterion com
 
 | Check | Method | Expected result |
 | --- | --- | --- |
-| Distance accuracy | Place a flat target at 50, 100, and 150 cm. Record several `ok` readings while the sensor faces the target and compare them with the tape-measure distance. | Readings within ±10 cm of the known distance. |
+| Firmware distance accuracy | Use Arduino IDE's Serial Monitor at 115200 baud. Place a flat target at 50, 100, and 150 cm and record several raw `ok` readings while the sensor faces it. | Raw readings within ±10 cm of the known distance, as set out in the design sheet. |
 | Sweep and clearance | Run a full sweep in both directions with the intended mount and cable routing. Watch the sensor and check the reported angles. | Angles step from 10° to 170° and back in 5° increments. The sensor and cables clear the housing. |
 | Controls and LED | From standby, press **POWER**, then **SCAN**. Pause, resume, and return to standby. | The LED lights during scanning, readings stop on pause, and the servo returns to its 90° command in standby. |
-| Live display | Move the target to a different distance and direction, then observe the next sweep. | A recent echo appears near the expected direction and changes distance as the target moves. |
+| Live display and calibration | Compare readings at about 30 and 50 cm. Record the raw serial line, selected correction, displayed value, and point position at each distance. | The point follows the displayed distance and matches the expected direction. Compare the corrected readout against the tape measurement at both distances. |
 
-The sketch has been compiled for UNO R4 WiFi. The viewer has been checked in demo mode and with simulated serial input. Record the results of the physical checks on the assembled scanner.
+The sketch has been compiled for UNO R4 WiFi. The viewer passed demo and simulated USB tests, including **100.0 → 20.0 cm** with the calibrated setting. The STL meshes passed watertightness and layout checks. Physical print fit and measured distance accuracy are bench checks for the assembled scanner.
 
 ## Troubleshooting
 
@@ -134,13 +157,14 @@ The sketch has been compiled for UNO R4 WiFi. The viewer has been checked in dem
 | The port is present but fails to open | Close Serial Monitor, Serial Plotter, and other tabs or apps using the board. Then reconnect from the page. |
 | Connected and waiting for data | From startup or **Standby**, press **POWER**, then **SCAN**. From **Ready** or **Paused**, press **SCAN**. While the servo is sweeping, check the incoming lines counter under **Connection diagnostics**. If necessary, disconnect the page and test the same port in Serial Monitor at 115200 baud. |
 | Repeated **No echo** | Check HC-SR04 5 V and GND. Verify TRIG is on D9 and ECHO is on D10. Face the sensor squarely at a flat target 30–50 cm away and clear any obstruction in front of the transducers. |
-| **Outside display range** | Move the target into the 2–200 cm window to see it on the plot. |
+| **Outside display range** | Check the selected multiplier and the raw serial line. The polar plot uses the corrected **1–100 cm** window. |
+| Distance differs from a tape measurement | Use a flat target facing the sensor near the middle of the sweep, then compare the raw serial value and the displayed value at two known distances. |
 | Servo jitters or the board resets | Check servo power and ground. If needed, use a separate regulated 5 V servo supply with a common ground. Check that the cables and enclosure allow the full sweep. |
 
 ## Publish on GitHub Pages
 
 1. Create a GitHub repository, for example `challenge3-sonar`. A public repository can use Pages on GitHub Free.
-2. Commit and push the project folder's contents. To upload through GitHub's web interface, use **Add file → Upload files** and keep `README.md`, `assets/`, `docs/`, and `firmware/` at the repository root. [GitHub file upload guide](https://docs.github.com/en/repositories/working-with-files/managing-files/adding-a-file-to-a-repository)
+2. Commit and push the project folder's contents. To upload through GitHub's web interface, use **Add file → Upload files** and preserve the folder structure shown under **Repository contents**. [GitHub file upload guide](https://docs.github.com/en/repositories/working-with-files/managing-files/adding-a-file-to-a-repository)
 3. Open **Settings → Pages** and select **Deploy from a branch** as the source. Choose your branch, typically `main`, select **/docs**, and save.
 4. When deployment completes, open the URL shown under **Settings → Pages**. It will usually look like `https://YOUR-USERNAME.github.io/challenge3-sonar/`. Open **Demo mode** to verify the hosted display before testing live USB input. [GitHub Pages publishing guide](https://docs.github.com/en/pages/getting-started-with-github-pages/configuring-a-publishing-source-for-your-github-pages-site)
 

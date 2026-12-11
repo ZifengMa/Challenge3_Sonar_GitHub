@@ -73,8 +73,8 @@
   </header>
   <div class="layout">
     <section class="stage" aria-labelledby="plot-title">
-      <div class="plot-heading"><h2 id="plot-title">Polar scan</h2><small>0–200 cm</small></div>
-      <canvas id="plot" aria-label="Ultrasonic polar scan. The line marks the measured direction, and the dots show recent echoes."></canvas>
+      <div class="plot-heading"><h2 id="plot-title">Polar scan</h2><small>1–100 cm</small></div>
+      <canvas id="plot" aria-label="Ultrasonic polar scan from 1 to 100 cm. The line marks the measured direction, and the dots show recent echoes."></canvas>
       <div class="plot-legend">
         <span class="legend-item"><i class="tick" aria-hidden="true"></i>Sweep</span>
         <span class="legend-item"><i class="pip" aria-hidden="true"></i>Recent echo</span>
@@ -93,7 +93,7 @@
         <label for="distance-scale">Distance correction</label>
         <select id="distance-scale" aria-describedby="distance-scale-hint">
           <option value="1">Standard (×1)</option>
-          <option value="0.1">Divide by 10 (×0.1)</option>
+          <option value="0.2" selected>Calibrated (×0.2)</option>
         </select>
         <small id="distance-scale-hint">Applied to USB readings only.</small>
       </div>
@@ -277,8 +277,10 @@
 (() => {
   "use strict";
 
-  const DISPLAY_RANGE = 200;
-  const MIN_DISTANCE = 2;
+  const DISPLAY_RANGE = 100;
+  const MIN_DISTANCE = 1;
+  const DISPLAY_TICKS = [10, 25, 50, 75, DISPLAY_RANGE];
+  const CALIBRATED_DISTANCE_SCALE = 0.2;
   const SCALE_PARAMETER = "distanceScale";
   const MAX_POINT_AGE = 6000;
   const SCAN_COLOR = "111,238,155";
@@ -301,7 +303,7 @@
   const scanHint = "On the scanner, press POWER to wake the board, then press SCAN.";
   const sensorHint = "No echoes in the last 10 readings. Check the sensor wiring and try a flat target 30–50 cm away.";
   let source = "idle";
-  let useTenthScale = new URLSearchParams(window.location.search).get(SCALE_PARAMETER) === "0.1";
+  let distanceScale = new URLSearchParams(window.location.search).get(SCALE_PARAMETER) === "1" ? 1 : CALIBRATED_DISTANCE_SCALE;
   let scanState = null;
   let latest = null;
   let direction = 1;
@@ -330,8 +332,8 @@
   }
 
   function displayDistance(record) {
-    return useTenthScale && source !== "demo" && record.distance !== null
-      ? record.distance / 10
+    return source !== "demo" && record.distance !== null
+      ? record.distance * distanceScale
       : record.distance;
   }
 
@@ -339,8 +341,8 @@
     return distance >= MIN_DISTANCE && distance <= DISPLAY_RANGE;
   }
 
-  function displayStatus(record, distance) {
-    if (!useTenthScale || source === "demo" || distance === null) return record.status;
+  function displayStatus(distance) {
+    if (distance === null) return "no_echo";
     return inDisplayRange(distance) ? "ok" : "out_of_range";
   }
 
@@ -348,14 +350,14 @@
     const distance = latest ? displayDistance(latest) : null;
     ui.angle.textContent = latest ? latest.angle + "°" : "—";
     ui.distance.textContent = distance === null ? "—" : distance.toFixed(1) + " cm";
-    ui.reading.textContent = latest ? readings[displayStatus(latest, distance)] : "Waiting for data";
+    ui.reading.textContent = latest ? readings[displayStatus(distance)] : "Waiting for data";
     ui.scan.textContent = scanState ? modes[scanState] : "—";
   }
 
   function changeDistanceScale() {
-    useTenthScale = ui.distanceScale.value === "0.1";
+    distanceScale = ui.distanceScale.value === "1" ? 1 : CALIBRATED_DISTANCE_SCALE;
     const url = new URL(window.location.href);
-    if (useTenthScale) url.searchParams.set(SCALE_PARAMETER, "0.1");
+    if (distanceScale === 1) url.searchParams.set(SCALE_PARAMETER, "1");
     else url.searchParams.delete(SCALE_PARAMETER);
     try {
       window.history.replaceState(null, "", url);
@@ -417,8 +419,8 @@
       else points.set(record.angle, latest);
 
       const distance = displayDistance(record);
-      const status = displayStatus(record, distance);
-      if (hardware && status === "ok" && inDisplayRange(distance)) {
+      const status = displayStatus(distance);
+      if (hardware && status === "ok") {
         ui.echoCount.textContent = String(++echoesReceived);
         announce("Receiving live measurements. Green dots mark recent valid echoes.");
       }
@@ -426,7 +428,7 @@
       if (hardware && noEchoStreak >= 10) {
         announce(sensorHint, true);
       } else if (hardware && status === "out_of_range") {
-        announce("Echo received outside the 2–200 cm display range. Move the target closer or farther as needed.");
+        announce("Echo received outside the 1–100 cm display range. Move the target closer or farther as needed.");
       }
     }
     refreshReadout();
@@ -464,7 +466,7 @@
       const a = angle;
       const nearTarget = a >= 40 && a <= 65;
       const farTarget = a >= 115 && a <= 140;
-      const distance = nearTarget ? 68 + Math.abs(a - 55) / 3 : farTarget ? 135 + Math.abs(a - 125) / 2 : null;
+      const distance = nearTarget ? 26 + Math.abs(a - 55) / 3 : farTarget ? 73 + Math.abs(a - 125) / 2 : null;
       onRecord(api.parseLine(distance === null ? a + ",,no_echo" : a + "," + distance.toFixed(1) + ",ok"));
       if (angle === 170 || (angle === 10 && step < 0)) step = -step;
       angle += step;
@@ -563,7 +565,7 @@
 
     ctx.lineWidth = 1;
     ctx.strokeStyle = "#31584f";
-    for (const cm of [50, 100, 150, 200]) {
+    for (const cm of DISPLAY_TICKS) {
       const r = cm / DISPLAY_RANGE * radius;
       ctx.beginPath();
       ctx.arc(origin.x, origin.y, r, Math.PI, 2*Math.PI);
@@ -576,7 +578,7 @@
       line([origin.x, origin.y], a, angle === 90 ? "#31584f" : "#244740");
       text(angle + "°", b[0], b[1] + 4);
     }
-    for (const cm of [50, 100, 150, 200]) {
+    for (const cm of DISPLAY_TICKS) {
       const x = origin.x + cm / DISPLAY_RANGE * radius;
       line([x, origin.y], [x, origin.y + 5], "#527d71");
       text(String(cm), x, origin.y + 22, "#8eada6");
@@ -604,7 +606,7 @@
         continue;
       }
       const distance = displayDistance(point);
-      if (displayStatus(point, distance) !== "ok" || !inDisplayRange(distance)) continue;
+      if (!inDisplayRange(distance)) continue;
       fading = true;
       const [x, y] = polar(screenAngle(angle), distance / DISPLAY_RANGE * radius);
       const alpha = 1 - age / MAX_POINT_AGE;
@@ -627,7 +629,7 @@
   ui.connect.addEventListener("click", toggleConnection);
   ui.demo.addEventListener("click", toggleDemo);
   ui.flip.addEventListener("change", scheduleDraw);
-  ui.distanceScale.value = useTenthScale ? "0.1" : "1";
+  ui.distanceScale.value = String(distanceScale);
   ui.distanceScale.addEventListener("change", changeDistanceScale);
   new ResizeObserver(scheduleDraw).observe(ui.canvas);
   if (!api.serialSupported()) announce(browserHint + " Demo mode is available here.");
